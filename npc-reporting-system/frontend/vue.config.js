@@ -24,6 +24,14 @@ module.exports = defineConfig({
   },
   publicPath: process.env.NODE_ENV === 'production' ? '/' : '/',
   configureWebpack: config => {
+    config.resolve = {
+      ...config.resolve,
+      alias: {
+        ...(config.resolve && config.resolve.alias ? config.resolve.alias : {}),
+        'animejs': 'animejs/dist/bundles/anime.esm.js'
+      }
+    };
+    
     if (process.env.NODE_ENV === 'production') {
       // Performance optimizations for production
       config.optimization = {

@@ -2,11 +2,9 @@
   <div class="login-page">
     <!-- Modern Background -->
     <div class="login-background">
-      <div class="mesh-gradient-bg"></div>
-      <div class="energy-particles">
-        <div v-for="n in 10" :key="n" class="energy-particle" :style="generateParticleStyle(n)"></div>
+      <div id="creature-wrapper">
+        <div id="creature" ref="creature"></div>
       </div>
-      <div class="grain-overlay"></div>
     </div>
     <div class="background-overlay"></div>
 
@@ -222,6 +220,7 @@
 <script>
 import axios from 'axios';
 import ThemeControls from './ThemeControls.vue';
+import { animate, createTimeline, createTimer, stagger, utils } from 'animejs';
 
 export default {
   name: 'LoginPage',
@@ -279,10 +278,120 @@ export default {
         this.rememberMe = true;
       }
     }
+    
+    // Init creature animation
+    this.initCreatureAnimation();
   },
   beforeUnmount() {
+    document.removeEventListener('mousemove', this.followPointer);
+    document.removeEventListener('touchmove', this.followPointer);
   },
   methods: {
+    initCreatureAnimation() {
+      const creatureEl = this.$refs.creature;
+      if (!creatureEl) return;
+
+      const viewport = { w: window.innerWidth * .5, h: window.innerHeight * .5 };
+      const cursor = { x: 0, y: 0 };
+      const rows = 13;
+      const grid = [rows, rows];
+      const from = 'center';
+      const scaleStagger = stagger([2, 5], { ease: 'inQuad', grid, from });
+      const opacityStagger = stagger([1, .1], { grid, from });
+
+      for (let i = 0; i < (rows * rows); i++) {
+        creatureEl.appendChild(document.createElement('div'));
+      }
+
+      const particuleEls = creatureEl.querySelectorAll('div');
+
+      utils.set(creatureEl, {
+        width: rows * 10 + 'em',
+        height: rows * 10 + 'em'
+      });
+
+      utils.set(particuleEls, {
+        x: 0,
+        y: 0,
+        scale: scaleStagger,
+        opacity: opacityStagger,
+        background: stagger([80, 20], { grid, from,
+          modifier: v => `hsl(4, 70%, ${v}%)`,
+        }),
+        boxShadow: stagger([8, 1], { grid, from,
+          modifier: v => `0px 0px ${utils.round(v, 0)}em 0px var(--red)`,
+        }),
+        zIndex: stagger([rows * rows, 1], { grid, from, modifier: utils.round(0) }),
+      });
+
+      const pulse = () => {
+        animate(particuleEls, {
+          keyframes: [
+            {
+              scale: 5,
+              opacity: 1,
+              delay: stagger(90, { start: 1650, grid, from }),
+              duration: 150,
+            }, {
+              scale: scaleStagger,
+              opacity: opacityStagger,
+              ease: 'inOutQuad',
+              duration: 600
+            }
+          ],
+        });
+      }
+
+      const mainLoop = createTimer({
+        frameRate: 15,
+        onUpdate: () => {
+          animate(particuleEls, {
+            x: cursor.x,
+            y: cursor.y,
+            delay: stagger(40, { grid, from }),
+            duration: stagger(120, { start: 750, ease: 'inQuad', grid, from }),
+            ease: 'inOut',
+            composition: 'blend',
+          });
+        }
+      });
+
+      const autoMove = createTimeline()
+      .add(cursor, {
+        x: [-viewport.w * .45, viewport.w * .45],
+        modifier: x => x + Math.sin(mainLoop.currentTime * .0007) * viewport.w * .5,
+        duration: 3000,
+        ease: 'inOutExpo',
+        alternate: true,
+        loop: true,
+        onBegin: pulse,
+        onLoop: pulse,
+      }, 0)
+      .add(cursor, {
+        y: [-viewport.h * .45, viewport.h * .45],
+        modifier: y => y + Math.cos(mainLoop.currentTime * .00012) * viewport.h * .5,
+        duration: 1000,
+        ease: 'inOutQuad',
+        alternate: true,
+        loop: true,
+      }, 0);
+
+      const manualMovementTimeout = createTimer({
+        duration: 1500,
+        onComplete: () => autoMove.play(),
+      });
+
+      this.followPointer = (e) => {
+        const event = e.type === 'touchmove' ? e.touches[0] : e;
+        cursor.x = event.pageX - viewport.w;
+        cursor.y = event.pageY - viewport.h;
+        autoMove.pause();
+        manualMovementTimeout.restart();
+      };
+
+      document.addEventListener('mousemove', this.followPointer);
+      document.addEventListener('touchmove', this.followPointer);
+    },
     generateParticleStyle() {
       const size = Math.random() * 4 + 2;
       const left = Math.random() * 100;
@@ -406,72 +515,48 @@ export default {
 
 /* Modern Background Styles */
 .login-background {
-  position: fixed;
+  position: absolute;
   top: 0;
   left: 0;
   width: 100%;
   height: 100%;
-  z-index: -1;
+  z-index: 0;
+  background: #000;
   overflow: hidden;
 }
 
-.mesh-gradient-bg {
+#creature-wrapper {
+  display: flex;
+  justify-content: center;
+  align-items: center;
   position: absolute;
   top: 0;
   left: 0;
+  overflow: hidden;
   width: 100%;
   height: 100%;
-  background: 
-    radial-gradient(at 0% 0%, #1e3a8a 0%, transparent 50%),
-    radial-gradient(at 100% 0%, #1e40af 0%, transparent 50%),
-    radial-gradient(at 100% 100%, #1e3a8a 0%, transparent 50%),
-    radial-gradient(at 0% 100%, #1e40af 0%, transparent 50%),
-    radial-gradient(at 50% 50%, #111827 0%, transparent 50%),
-    #0f172a;
-  filter: blur(20px);
-  animation: meshMove 30s ease-in-out infinite alternate;
 }
 
-@keyframes meshMove {
-  0% { transform: scale(1) rotate(0deg); }
-  100% { transform: scale(1.2) rotate(5deg); }
+#creature {
+  font-size: .2vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 150em;
+  height: 150em;
+  flex-wrap: wrap;
 }
 
-.energy-particles {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 1;
-}
-
-.energy-particle {
-  position: absolute;
-  background: #60a5fa;
-  border-radius: 50%;
-  filter: blur(1px);
-  box-shadow: 0 0 10px #3b82f6;
-  animation: floatParticle linear infinite;
-}
-
-@keyframes floatParticle {
-  0% { transform: translate(0, 0) scale(1); opacity: 0; }
-  20% { opacity: 0.6; }
-  80% { opacity: 0.6; }
-  100% { transform: translate(50px, -150px) scale(0); opacity: 0; }
-}
-
-.grain-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3Base-filter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-  opacity: 0.04;
-  pointer-events: none;
-  z-index: 2;
+:deep(#creature div) {
+  transform-style: preserve-3d;
+  position: relative;
+  width: 4em;
+  height: 4em;
+  margin: 3em;
+  border-radius: 2em;
+  will-change: transform;
+  mix-blend-mode: plus-lighter;
+  background: #ff0000;
 }
 
 .background-overlay {

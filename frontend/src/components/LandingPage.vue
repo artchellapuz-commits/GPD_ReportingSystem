@@ -9,44 +9,9 @@
     <!-- Hero Section -->
     <section id="hero" class="hero-section">
       <div class="hero-background-container">
-        <!-- Modern Mesh Gradient Background -->
-        <div class="mesh-gradient-bg"></div>
-        
-        <!-- Animated Energy Particles -->
-        <div class="energy-particles">
-          <div v-for="n in 15" :key="n" class="energy-particle" :style="generateParticleStyle(n)"></div>
-        </div>
-        
-        <!-- Subtle Texture Overlay -->
-        <div class="grain-overlay"></div>
-        
-        <!-- Animated Data Grid Overlay -->
-        <div class="data-grid-overlay"></div>
-        
-        <!-- Floating Accent Orbs -->
-        <div class="accent-orbs">
-          <div class="accent-orb accent-orb-1"></div>
-          <div class="accent-orb accent-orb-2"></div>
-          <div class="accent-orb accent-orb-3"></div>
-        </div>
-        
-        <!-- Animated UI Mockup -->
-        <div class="ui-mockup-container">
-          <div class="ui-mockup">
-            <div class="mockup-header">
-              <div class="mockup-dot"></div>
-              <div class="mockup-dot"></div>
-              <div class="mockup-dot"></div>
-            </div>
-            <div class="mockup-body">
-              <div class="mockup-sidebar"></div>
-              <div class="mockup-content">
-                <div class="mockup-row"></div>
-                <div class="mockup-row"></div>
-                <div class="mockup-row"></div>
-              </div>
-            </div>
-          </div>
+        <!-- Creature Background Animation -->
+        <div id="creature-wrapper">
+          <div id="creature" ref="creature"></div>
         </div>
       </div>
       <div class="hero-overlay"></div>
@@ -488,6 +453,7 @@
 
 <script>
 import ThemeControls from './ThemeControls.vue';
+import { animate, createTimeline, createTimer, stagger, utils } from 'animejs';
 
 export default {
   name: 'LandingPage',
@@ -781,8 +747,11 @@ export default {
     
     // Load video duration
     this.loadVideoDuration();
+
+    // Initialize the creature animation in the background
+    this.initCreatureAnimation();
   },
-  beforeUnmount() {
+    beforeUnmount() {
     document.body.style.overflowX = '';
     document.documentElement.style.overflowX = '';
     document.body.style.msOverflowStyle = '';
@@ -790,6 +759,8 @@ export default {
     document.body.classList.remove('hide-scrollbar');
     window.removeEventListener('scroll', this.handleScroll);
     window.removeEventListener('scroll', this.checkCtaBanner);
+    document.removeEventListener('mousemove', this.followPointer);
+    document.removeEventListener('touchmove', this.followPointer);
     this.stopCarousel();
     this.stopTestimonialCarousel();
     if (this.liveStatsInterval) {
@@ -797,6 +768,111 @@ export default {
     }
   },
   methods: {
+    initCreatureAnimation() {
+      const creatureEl = this.$refs.creature;
+      if (!creatureEl) return;
+
+      const viewport = { w: window.innerWidth * .5, h: window.innerHeight * .5 };
+      const cursor = { x: 0, y: 0 };
+      const rows = 13;
+      const grid = [rows, rows];
+      const from = 'center';
+      const scaleStagger = stagger([2, 5], { ease: 'inQuad', grid, from });
+      const opacityStagger = stagger([1, .1], { grid, from });
+
+      for (let i = 0; i < (rows * rows); i++) {
+        creatureEl.appendChild(document.createElement('div'));
+      }
+
+      const particuleEls = creatureEl.querySelectorAll('div');
+
+      utils.set(creatureEl, {
+        width: rows * 10 + 'em',
+        height: rows * 10 + 'em'
+      });
+
+      utils.set(particuleEls, {
+        x: 0,
+        y: 0,
+        scale: scaleStagger,
+        opacity: opacityStagger,
+        background: stagger([80, 20], { grid, from,
+          modifier: v => `hsl(4, 70%, ${v}%)`,
+        }),
+        boxShadow: stagger([8, 1], { grid, from,
+          modifier: v => `0px 0px ${utils.round(v, 0)}em 0px var(--red)`,
+        }),
+        zIndex: stagger([rows * rows, 1], { grid, from, modifier: utils.round(0) }),
+      });
+
+      const pulse = () => {
+        animate(particuleEls, {
+          keyframes: [
+            {
+              scale: 5,
+              opacity: 1,
+              delay: stagger(90, { start: 1650, grid, from }),
+              duration: 150,
+            }, {
+              scale: scaleStagger,
+              opacity: opacityStagger,
+              ease: 'inOutQuad',
+              duration: 600
+            }
+          ],
+        });
+      }
+
+      const mainLoop = createTimer({
+        frameRate: 15,
+        onUpdate: () => {
+          animate(particuleEls, {
+            x: cursor.x,
+            y: cursor.y,
+            delay: stagger(40, { grid, from }),
+            duration: stagger(120, { start: 750, ease: 'inQuad', grid, from }),
+            ease: 'inOut',
+            composition: 'blend',
+          });
+        }
+      });
+
+      const autoMove = createTimeline()
+      .add(cursor, {
+        x: [-viewport.w * .45, viewport.w * .45],
+        modifier: x => x + Math.sin(mainLoop.currentTime * .0007) * viewport.w * .5,
+        duration: 3000,
+        ease: 'inOutExpo',
+        alternate: true,
+        loop: true,
+        onBegin: pulse,
+        onLoop: pulse,
+      }, 0)
+      .add(cursor, {
+        y: [-viewport.h * .45, viewport.h * .45],
+        modifier: y => y + Math.cos(mainLoop.currentTime * .00012) * viewport.h * .5,
+        duration: 1000,
+        ease: 'inOutQuad',
+        alternate: true,
+        loop: true,
+      }, 0);
+
+      const manualMovementTimeout = createTimer({
+        duration: 1500,
+        onComplete: () => autoMove.play(),
+      });
+
+      this.followPointer = (e) => {
+        const event = e.type === 'touchmove' ? e.touches[0] : e;
+        cursor.x = event.pageX - viewport.w;
+        cursor.y = event.pageY - viewport.h;
+        autoMove.pause();
+        manualMovementTimeout.restart();
+      };
+
+      document.addEventListener('mousemove', this.followPointer);
+      document.addEventListener('touchmove', this.followPointer);
+    },
     generateParticleStyle() {
       const size = Math.random() * 6 + 2;
       const left = Math.random() * 100;
@@ -1228,210 +1304,49 @@ export default {
 }
 
 /* Hero Section Background */
-.mesh-gradient-bg {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: 
-    radial-gradient(at 0% 0%, #1e3a8a 0%, transparent 50%),
-    radial-gradient(at 100% 0%, #1e40af 0%, transparent 50%),
-    radial-gradient(at 100% 100%, #1e3a8a 0%, transparent 50%),
-    radial-gradient(at 0% 100%, #1e40af 0%, transparent 50%),
-    radial-gradient(at 50% 50%, #111827 0%, transparent 50%),
-    #0f172a;
-  filter: blur(10px);
-  z-index: 0;
-  animation: meshMove 20s ease-in-out infinite alternate;
-}
-
-@keyframes meshMove {
-  0% { transform: scale(1); }
-  100% { transform: scale(1.1); }
-}
-
-.energy-particles {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  z-index: 1;
-}
-
-.energy-particle {
-  position: absolute;
-  background: #60a5fa;
-  border-radius: 50%;
-  filter: blur(2px);
-  box-shadow: 0 0 10px #3b82f6, 0 0 20px #2563eb;
-  animation: floatParticle linear infinite;
-}
-
-@keyframes floatParticle {
-  0% { transform: translate(0, 0) scale(1); opacity: 0; }
-  10% { opacity: 1; }
-  90% { opacity: 1; }
-  100% { transform: translate(100px, -200px) scale(0); opacity: 0; }
-}
-
-.grain-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3Base-filter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-  opacity: 0.05;
-  pointer-events: none;
-  z-index: 2;
-}
-
-.data-grid-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-image: 
-    linear-gradient(rgba(59, 130, 246, 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(59, 130, 246, 0.05) 1px, transparent 1px);
-  background-size: 50px 50px;
-  z-index: 1;
-  mask-image: radial-gradient(circle at center, black, transparent 80%);
-}
-
-.accent-orbs {
+.hero-background-container {
   position: absolute;
   top: 0;
   left: 0;
   width: 100%;
   height: 100%;
   z-index: 0;
+  background: #000;
   overflow: hidden;
 }
 
-.accent-orb {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(80px);
-  opacity: 0.15;
-  animation: orbFloat 20s infinite alternate;
-}
-
-.accent-orb-1 {
-  width: 400px;
-  height: 400px;
-  background: #3b82f6;
-  top: -100px;
-  left: -100px;
-  animation-delay: 0s;
-}
-
-.accent-orb-2 {
-  width: 300px;
-  height: 300px;
-  background: #fb923c;
-  bottom: 10%;
-  right: -50px;
-  animation-delay: -5s;
-}
-
-.accent-orb-3 {
-  width: 250px;
-  height: 250px;
-  background: #60a5fa;
-  top: 20%;
-  right: 20%;
-  animation-delay: -10s;
-}
-
-@keyframes orbFloat {
-  0% { transform: translate(0, 0) scale(1); }
-  100% { transform: translate(50px, 30px) scale(1.1); }
-}
-
-.ui-mockup-container {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+#creature-wrapper {
   display: flex;
-  align-items: center;
   justify-content: center;
-  perspective: 1000px;
-  z-index: 1;
-}
-
-.ui-mockup {
-  width: 700px;
-  height: 450px;
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid rgba(59, 130, 246, 0.3);
-  border-radius: 12px;
-  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.4);
-  backdrop-filter: blur(8px);
-  transform: rotateX(50deg) rotateZ(-45deg) translateY(120px);
-  opacity: 0.6;
-  animation: floatMockup 15s ease-in-out infinite alternate;
-  display: flex;
-  flex-direction: column;
-}
-
-.mockup-header {
-  height: 35px;
-  background: rgba(59, 130, 246, 0.15);
-  display: flex;
   align-items: center;
-  padding: 0 15px;
-  gap: 8px;
-  border-bottom: 1px solid rgba(59, 130, 246, 0.3);
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
 }
 
-.mockup-dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: rgba(59, 130, 246, 0.4);
-}
-
-.mockup-body {
+#creature {
+  font-size: .2vh;
   display: flex;
-  flex-grow: 1;
+  justify-content: center;
+  align-items: center;
+  width: 150em;
+  height: 150em;
+  flex-wrap: wrap;
 }
 
-.mockup-sidebar {
-  width: 140px;
-  background: rgba(59, 130, 246, 0.1);
-  border-right: 1px solid rgba(59, 130, 246, 0.3);
-}
-
-.mockup-content {
-  flex-grow: 1;
-  padding: 25px;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.mockup-row {
-  height: 25px;
-  background: rgba(59, 130, 246, 0.15);
-  border-radius: 5px;
-}
-
-@keyframes floatMockup {
-  0% {
-    transform: rotateX(50deg) rotateZ(-45deg) translateY(120px) scale(0.98);
-    opacity: 0.5;
-  }
-  100% {
-    transform: rotateX(48deg) rotateZ(-42deg) translateY(100px) scale(1);
-    opacity: 0.7;
-  }
+:deep(#creature div) {
+  transform-style: preserve-3d;
+  position: relative;
+  width: 4em;
+  height: 4em;
+  margin: 3em;
+  border-radius: 2em;
+  will-change: transform;
+  mix-blend-mode: plus-lighter;
+  background: #ff0000;
 }
 
 .hero-overlay {

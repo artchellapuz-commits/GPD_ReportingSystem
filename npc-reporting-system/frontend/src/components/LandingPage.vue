@@ -12,11 +12,6 @@
         <!-- Modern Mesh Gradient Background -->
         <div class="mesh-gradient-bg"></div>
         
-        <!-- Animated Energy Particles -->
-        <div class="energy-particles">
-          <div v-for="n in 15" :key="n" class="energy-particle" :style="generateParticleStyle(n)"></div>
-        </div>
-        
         <!-- Subtle Texture Overlay -->
         <div class="grain-overlay"></div>
         
@@ -47,6 +42,11 @@
               </div>
             </div>
           </div>
+        </div>
+
+        <!-- Creature Background Animation -->
+        <div id="creature-wrapper">
+          <div id="creature" ref="creature"></div>
         </div>
       </div>
       <div class="hero-overlay"></div>
@@ -488,6 +488,7 @@
 
 <script>
 import ThemeControls from './ThemeControls.vue';
+import { animate, createTimeline, createTimer, stagger, utils } from 'animejs';
 
 export default {
   name: 'LandingPage',
@@ -779,10 +780,12 @@ export default {
     // Simulate live stats updates
     this.startLiveStatsUpdates();
     
-    // Load video duration
-    this.loadVideoDuration();
+    // Init creature animation
+    this.initCreatureAnimation();
   },
   beforeUnmount() {
+    document.removeEventListener('mousemove', this.followPointer);
+    document.removeEventListener('touchmove', this.followPointer);
     document.body.style.overflowX = '';
     document.documentElement.style.overflowX = '';
     document.body.style.msOverflowStyle = '';
@@ -797,22 +800,110 @@ export default {
     }
   },
   methods: {
-    generateParticleStyle(index) {
-      const size = Math.random() * 6 + 2;
-      const left = Math.random() * 100;
-      const top = Math.random() * 100;
-      const duration = Math.random() * 20 + 10;
-      const delay = Math.random() * -20;
-      
-      return {
-        width: `${size}px`,
-        height: `${size}px`,
-        left: `${left}%`,
-        top: `${top}%`,
-        animationDuration: `${duration}s`,
-        animationDelay: `${delay}s`,
-        opacity: Math.random() * 0.5 + 0.2
+    initCreatureAnimation() {
+      const creatureEl = this.$refs.creature;
+      if (!creatureEl) return;
+
+      const viewport = { w: window.innerWidth * .5, h: window.innerHeight * .5 };
+      const cursor = { x: 0, y: 0 };
+      const rows = 13;
+      const grid = [rows, rows];
+      const from = 'center';
+      const scaleStagger = stagger([2, 5], { ease: 'inQuad', grid, from });
+      const opacityStagger = stagger([1, .1], { grid, from });
+
+      for (let i = 0; i < (rows * rows); i++) {
+        creatureEl.appendChild(document.createElement('div'));
+      }
+
+      const particuleEls = creatureEl.querySelectorAll('div');
+
+      utils.set(creatureEl, {
+        width: rows * 10 + 'em',
+        height: rows * 10 + 'em'
+      });
+
+      utils.set(particuleEls, {
+        x: 0,
+        y: 0,
+        scale: scaleStagger,
+        opacity: opacityStagger,
+        background: stagger([80, 20], { grid, from,
+          modifier: v => `hsl(4, 70%, ${v}%)`,
+        }),
+        boxShadow: stagger([8, 1], { grid, from,
+          modifier: v => `0px 0px ${utils.round(v, 0)}em 0px var(--red)`,
+        }),
+        zIndex: stagger([rows * rows, 1], { grid, from, modifier: utils.round(0) }),
+      });
+
+      const pulse = () => {
+        animate(particuleEls, {
+          keyframes: [
+            {
+              scale: 5,
+              opacity: 1,
+              delay: stagger(90, { start: 1650, grid, from }),
+              duration: 150,
+            }, {
+              scale: scaleStagger,
+              opacity: opacityStagger,
+              ease: 'inOutQuad',
+              duration: 600
+            }
+          ],
+        });
+      }
+
+      const mainLoop = createTimer({
+        frameRate: 15,
+        onUpdate: () => {
+          animate(particuleEls, {
+            x: cursor.x,
+            y: cursor.y,
+            delay: stagger(40, { grid, from }),
+            duration: stagger(120, { start: 750, ease: 'inQuad', grid, from }),
+            ease: 'inOut',
+            composition: 'blend',
+          });
+        }
+      });
+
+      const autoMove = createTimeline()
+      .add(cursor, {
+        x: [-viewport.w * .45, viewport.w * .45],
+        modifier: x => x + Math.sin(mainLoop.currentTime * .0007) * viewport.w * .5,
+        duration: 3000,
+        ease: 'inOutExpo',
+        alternate: true,
+        loop: true,
+        onBegin: pulse,
+        onLoop: pulse,
+      }, 0)
+      .add(cursor, {
+        y: [-viewport.h * .45, viewport.h * .45],
+        modifier: y => y + Math.cos(mainLoop.currentTime * .00012) * viewport.h * .5,
+        duration: 1000,
+        ease: 'inOutQuad',
+        alternate: true,
+        loop: true,
+      }, 0);
+
+      const manualMovementTimeout = createTimer({
+        duration: 1500,
+        onComplete: () => autoMove.play(),
+      });
+
+      this.followPointer = (e) => {
+        const event = e.type === 'touchmove' ? e.touches[0] : e;
+        cursor.x = event.pageX - viewport.w;
+        cursor.y = event.pageY - viewport.h;
+        autoMove.pause();
+        manualMovementTimeout.restart();
       };
+
+      document.addEventListener('mousemove', this.followPointer);
+      document.addEventListener('touchmove', this.followPointer);
     },
     async loadTestimonials() {
       try {
@@ -4734,5 +4825,41 @@ body.hide-scrollbar {
 
 body.hide-scrollbar::-webkit-scrollbar {
   display: none;  /* Chrome, Safari, Opera */
+}
+
+/* Modern Background Styles */
+#creature-wrapper {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+}
+
+#creature {
+  font-size: .2vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 150em;
+  height: 150em;
+  flex-wrap: wrap;
+}
+
+:deep(#creature div) {
+  transform-style: preserve-3d;
+  position: relative;
+  width: 4em;
+  height: 4em;
+  margin: 3em;
+  border-radius: 2em;
+  will-change: transform;
+  mix-blend-mode: plus-lighter;
+  background: #ff0000;
 }
 </style>
